@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>360°写真 共有ビューア</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pannellum/2.5.6/pannellum.css">
+<style>
+:root{--bg:#f6f7f9;--fg:#1d1f23;--mut:#6b7280;--line:#dfe3e8;--acc:#1f6feb;--card:#fff;--pin:#e5322d;--warn:#b45309;--warnbg:#fff7ed}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--fg:#e8eaed;--mut:#9aa0a6;--line:#2c3138;--acc:#4c8dff;--card:#1b1e23;--warnbg:#2a2113;--warn:#f5b76b}}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:15px}
+button{font:inherit;cursor:pointer}
+.btn{padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);text-decoration:none;display:inline-block;line-height:1.3}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.small{padding:6px 10px;font-size:13px}
+.btn.danger{color:#d33}
+.btn:disabled{opacity:.5;cursor:default}
+input[type=text],input[type=date],input[type=number],select,textarea{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.ov{display:none;position:fixed;inset:0;background:#111;color:#fff;z-index:50}
+#viewov{z-index:60}
+#pano{position:absolute;inset:0}
+#vcan{position:absolute;inset:0;width:100%;height:100%;display:none;touch-action:none}
+#vbar{position:absolute;left:12px;top:12px;display:flex;gap:8px;z-index:5;flex-wrap:wrap;max-width:calc(100% - 24px)}
+#vbar button,#vbar span{color:#fff;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.3);border-radius:6px;padding:6px 12px;font-size:13px}
+#vbar button{cursor:pointer}
+#vmemo{display:none;position:absolute;left:12px;top:56px;max-width:min(420px,calc(100% - 24px));background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.6;white-space:pre-wrap;z-index:5}
+#vtip{position:absolute;left:12px;bottom:12px;color:#fff;background:rgba(0,0,0,.55);padding:6px 10px;border-radius:6px;font-size:13px;pointer-events:none;transition:opacity 1s;z-index:5}
+#vctl{display:none;position:absolute;left:50%;bottom:44px;transform:translateX(-50%);gap:10px;align-items:center;background:rgba(0,0,0,.65);padding:8px 12px;border-radius:8px;z-index:6;width:min(560px,calc(100% - 24px));box-sizing:border-box}
+#vctl button{color:#fff;background:#333;border:1px solid #666;border-radius:6px;padding:6px 12px;font-size:13px;white-space:nowrap;cursor:pointer}
+#vctl input[type=range]{flex:1;min-width:80px}
+#vctl span{font-size:12px;color:#ddd;white-space:nowrap}
+#mapov{flex-direction:column;background:#222}
+#mhead{padding:8px 14px;background:#000;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}
+#mhead .h{font-size:12px;color:#aaa;flex:1}
+#mhead button{color:#fff;background:#333;border:1px solid #555;border-radius:6px;padding:5px 10px;cursor:pointer}
+#mwrap{flex:1;position:relative;overflow:auto;display:flex;align-items:center;justify-content:center}
+#mbox{position:relative;display:inline-block;line-height:0}
+#mbox img{display:block;max-width:100%;max-height:calc(100vh - 42px);width:auto;height:auto}
+.pin{position:absolute;transform:translate(-50%,-100%);cursor:pointer;line-height:1;font-size:0}
+.pin>svg:not(.wedge){width:28px;height:36px;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));position:relative}
+.pin .wedge{position:absolute;left:50%;top:100%;width:120px;height:120px;transform:translate(-50%,-50%);pointer-events:none}
+.pin .lbl{position:absolute;left:50%;top:-16px;transform:translateX(-50%);background:rgba(0,0,0,.7);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;white-space:nowrap}
+.pin.vd>svg:not(.wedge) path{fill:#1f6feb}
+.pin.on>svg:not(.wedge) path{fill:#ffb300}
+
+</style>
+</head>
+<body>
+
+<div class="ov" id="viewov">
+  <div id="pano"></div>
+  <canvas id="vcan"></canvas>
+  <video id="vid" playsinline webkit-playsinline preload="auto" style="display:none"></video>
+  <div id="vbar"></div>
+  <div id="vmemo"></div>
+  <div id="vtip">ドラッグ／スワイプで見回し、ホイール／ピンチで拡大縮小</div>
+  <div id="vctl"><button id="vplay">▶ 再生</button><input type="range" id="vseek" min="0" max="1000" value="0"><span id="vtime">0:00 / 0:00</span></div>
+</div>
+<div class="ov" id="mapov">
+  <div id="mhead"><span id="mtitle"></span><span class="h" id="mhint">ポイントをタップすると360°写真／動画が開きます</span><button id="mclose">閉じる</button></div>
+  <div id="mwrap"><div id="mbox"><img id="mimg" alt=""></div></div>
+</div>
+
+
+<style>
+#admin{max-width:900px;margin:0 auto;padding:24px 16px 60px;display:none}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 16px;line-height:1.6}
+.tabs{display:flex;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;color:var(--mut);font-weight:600}
+.tabs button.on{color:var(--acc);border-bottom-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input[type=text]{flex:1;min-width:180px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--mut);margin-top:10px}
+.drop.on{border-color:var(--acc);color:var(--acc)}
+.prog{font-size:13px;color:var(--mut);min-height:18px}
+.warn{background:var(--warnbg);border:1px solid #fed7aa;color:var(--warn);border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.6}
+.item{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.thumb{width:120px;height:60px;object-fit:cover;border-radius:4px;background:#333;flex:none}
+.meta{flex:1;min-width:0}
+.meta .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta .u{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.meta .d{font-size:12px;color:var(--mut)}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:#e8f1ff;color:#1f6feb;margin-right:4px}
+.tag.no{background:#fef3c7;color:#92400e}
+.acts{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.acts .btn{padding:6px 10px;font-size:13px}
+.empty{color:var(--mut);font-size:14px}
+.note{font-size:13px;color:var(--mut);line-height:1.6;margin:0}
+.steps{font-size:13px;line-height:1.7;padding-left:20px;margin:6px 0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#333;color:#fff;padding:8px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:99}
+#editor{display:none}
+#edbase{position:relative;display:inline-block;line-height:0;max-width:100%;border:1px solid var(--line);background:#333;cursor:crosshair}
+#edbase img{display:block;max-width:100%;max-height:65vh;width:auto;height:auto}
+#edbase.empty{width:100%;height:150px;display:flex;align-items:center;justify-content:center;color:#bbb;font-size:14px;line-height:1.5;cursor:default}
+#northpv{position:absolute;right:8px;top:8px;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;pointer-events:none}
+#northpv svg{width:44px;height:44px}
+.prow{display:grid;grid-template-columns:26px 150px 1fr 90px 36px;gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
+.prow .n{width:24px;height:24px;border-radius:50%;background:var(--pin);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;margin-top:5px}
+.prow textarea{grid-column:2/6;min-height:44px;resize:vertical}
+@media (max-width:720px){.prow{grid-template-columns:26px 1fr}.prow textarea{grid-column:1/3}}
+#shareurl{font-size:12px;word-break:break-all;color:var(--mut);margin-top:6px}
+code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:12.5px}
+</style>
+<div id="admin">
+  <h1>360°写真 共有ビューア <span style="font-size:12px;color:var(--mut);font-weight:normal">（GitHub Pages版）</span></h1>
+  <p class="sub">写真・動画は GitHub の <code>photos</code>／<code>videos</code>／<code>maps</code> フォルダに置き、このページで共有URLを作ります。共有URLはアカウント不要で誰でも開けます。<br><span id="repoinfo"></span></p>
+  <div class="tabs"><button id="tabP" class="on">写真</button><button id="tabV">動画</button><button id="tabM">案件（下図＋ポイント）</button><button id="tabS">使い方・安全対策</button></div>
+
+  <div id="paneP">
+    <div class="card">
+      <h2>① 写真を準備する（メタデータ除去・ぼかし）</h2>
+      <div class="row"><button class="btn primary" id="pick">360°写真を選ぶ</button><input type="file" id="file" accept="image/jpeg,image/png" hidden><span class="note">→ 整えた写真がダウンロードされます。それを GitHub の <code>photos</code> フォルダにアップロードしてください。</span></div>
+      <div class="drop" id="drop">ここに360°写真（JPEG、縦横比2:1）をドロップしてもOK</div>
+      <div class="prog" id="prog"></div>
+      <p class="note" style="margin-top:6px">画像を再生成するため、GPS・撮影日時・機種名などのメタデータは除去されます。ぼかしを入れたい場合は、ダウンロード前に「ぼかし」画面が開きます（不要なら「そのまま保存」）。</p>
+      <div class="row" style="margin-top:8px"><a class="btn small" id="upP" target="_blank" rel="noopener">GitHub の photos フォルダにアップロードする画面を開く</a></div>
+    </div>
+    <div class="card"><h2>② GitHub にある写真 <button class="btn small" id="reloadP">再読み込み</button></h2><div id="list"><div class="empty">読み込み中…</div></div><p class="note" style="margin-top:8px">アップロード後、ここに出るまで1〜2分かかることがあります。「表示・北設定」で写真を開き、北の方向を向いて「この向きを北にする」を押すと、案件の方位と連動します（北の設定はこのパソコンのブラウザに保存されます）。</p></div>
+  </div>
+
+  <div id="paneV" style="display:none">
+    <div class="card">
+      <h2>① 動画を準備する</h2>
+      <p class="note">動画はこのページでは加工しません。Insta360アプリで「正距円筒（360°）」形式のMP4として書き出し、位置情報を含めない設定にしてから、GitHub の <code>videos</code> フォルダにアップロードしてください。</p>
+      <div class="warn" style="margin-top:8px"><b>1本あたり100MBまで</b>（GitHubの上限）。解像度 2K〜4K・1〜2分程度が目安です。長い動画は分割してください。</div>
+      <div class="row" style="margin-top:8px"><a class="btn small" id="upV" target="_blank" rel="noopener">GitHub の videos フォルダにアップロードする画面を開く</a></div>
+    </div>
+    <div class="card"><h2>② GitHub にある動画 <button class="btn small" id="reloadV">再読み込み</button></h2><div id="vlist"><div class="empty">読み込み中…</div></div></div>
+  </div>
+
+  <div id="paneM" style="display:none">
+    <div class="card">
+      <h2>下図を準備する（PDF → 画像）</h2>
+      <div class="row"><button class="btn" id="mappick">PDF／画像を選ぶ</button><input type="file" id="mapfile" accept="application/pdf,image/jpeg,image/png" hidden><span class="prog" id="mapprog" style="margin:0"></span></div>
+      <p class="note" style="margin-top:6px">PDFの1ページ目を画像（JPEG）に変換してダウンロードします。それを GitHub の <code>maps</code> フォルダにアップロードしてください（PDFをそのまま置いても使えますが、画像の方が開くのが速いです）。</p>
+      <div class="row" style="margin-top:8px"><a class="btn small" id="upM" target="_blank" rel="noopener">GitHub の maps フォルダにアップロードする画面を開く</a></div>
+    </div>
+    <div class="card" id="mlistcard">
+      <h2>案件</h2>
+      <div class="row" style="margin-bottom:10px"><input type="text" id="mnew" placeholder="案件名（例：宮古市○○ 立会資料）※氏名は入れない" maxlength="80"><button class="btn primary" id="madd">案件を作る</button></div>
+      <div id="mlist"><div class="empty">まだ案件がありません。</div></div>
+      <div class="row" style="margin-top:12px"><input type="text" id="mimport" placeholder="発行済みの共有URLを貼り付けると案件として読み込めます"><button class="btn small" id="mimportbtn">URLから読み込む</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="bkexport">設定をファイルに保存（バックアップ）</button><button class="btn small" id="bkimport">ファイルから復元</button><input type="file" id="bkfile" accept="application/json" hidden><span class="note">案件と北の設定はこのブラウザに保存されます。別のパソコンで使うときはバックアップを使ってください。</span></div>
+    </div>
+    <div class="card" id="editor">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">案件の編集：<span id="edname"></span></h2><div class="row"><button class="btn small" id="edpreview">プレビュー（方位の設定もここで）</button><button class="btn small" id="edclose">一覧へ戻る</button></div></div>
+      <div class="row" style="margin-bottom:10px"><span class="note">下図：</span><select id="basesel"><option value="">（maps フォルダから選ぶ）</option></select><button class="btn small" id="reloadM">再読み込み</button><input type="text" id="basemanual" placeholder="一覧に出ない場合：ファイル名を入力（例：現況図.pdf）" style="min-width:260px"><button class="btn small" id="basemanualbtn">このファイルを使う</button>
+        <span style="margin-left:auto" class="note">下図上の北の向き：</span><input type="number" id="mapnorth" min="0" max="359" step="1" value="0" style="width:72px"><span class="note">°（上=0、時計回り）</span></div>
+      <div id="edbase" class="empty">下図を選ぶと表示されます。下図の上をクリックするとポイントを追加できます。</div>
+      <div id="plist" style="margin-top:12px"></div>
+      <div class="row" style="margin-top:14px"><label style="font-size:13px">公開期限（任意） <input type="date" id="edexp" style="font-size:13px;padding:4px 6px"></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="edsave">保存</button><button class="btn" id="edshare">共有URLを発行／更新</button><button class="btn small" id="edcopy" style="display:none">URLコピー</button><a class="btn small" id="edopen" style="display:none" target="_blank" rel="noopener">開く</a></div>
+      <div id="shareurl"></div>
+      <p class="note" style="margin-top:10px">※ 方位は「北=0°、時計回り」。プレビューで写真を開き、向きを合わせて「この向きをポイントの方位にする」を押すと自動入力されます（先に写真側の北を設定）。<br>※ 共有URLには下図・ポイント・メモの情報がすべて含まれます。内容を変えて再発行すると新しいURLになり、以前のURLは以前の内容のまま開けます。</p>
+    </div>
+  </div>
+
+  <div id="paneS" style="display:none">
+    <div class="card">
+      <h2>日常の流れ</h2>
+      <ol class="steps">
+        <li>「写真」タブで360°写真を選ぶ → 整えた写真がダウンロードされる。</li>
+        <li>「GitHub の photos フォルダにアップロードする画面を開く」→ ダウンロードした写真をドラッグ＆ドロップ → 緑の「Commit changes」を押す。</li>
+        <li>1〜2分待って「再読み込み」→ 一覧に出たら「URLコピー」。そのURLは誰でも（アカウントなしで）開けます。</li>
+        <li>案件（下図＋ポイント）は「案件」タブで作り、「共有URLを発行」。</li>
+      </ol>
+      <h2 style="margin-top:14px">個人情報・漏洩対策</h2>
+      <ol class="note" style="padding-left:20px">
+        <li><b>写真のメタデータ除去。</b>①で再生成するため、GPS・撮影日時・機種名などのEXIFは残りません（動画は除去されないため、書き出し時に位置情報を含めない設定にしてください）。</li>
+        <li><b>ぼかしツール。</b>顔・車のナンバー・表札・隣家の窓などを塗りつぶせます（元に戻せません。元写真は手元に残ります）。</li>
+        <li><b>公開範囲。</b>GitHub に置いたファイルは、URLを知らなくても GitHub のリポジトリを見れば一覧できます。氏名や住所が分かるものは置かない前提で運用してください。</li>
+        <li><b>削除で即停止。</b>GitHub でファイルを削除すれば、その共有URLは開けなくなります（反映まで1〜2分）。</li>
+        <li><b>公開期限。</b>案件の発行時に期限を入れると、期限後は閲覧ページが内容を隠します（確実に止めるにはファイルを削除してください）。</li>
+      </ol>
+      <h2 style="margin-top:14px">運用上のお願い</h2>
+      <ul class="note" style="padding-left:20px">
+        <li>ファイル名・案件名・ポイント名・メモに依頼者や隣接地所有者の氏名を入れない（地番・現場名で管理する）。</li>
+        <li>共有URLはメール等で相手にだけ送り、SNSや掲示板には貼らない。</li>
+        <li>業務が終わったら GitHub からファイルを削除する。元写真・元動画は手元（NAS等）に別途保管する。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<div class="ov" id="blurov" style="z-index:70;flex-direction:column;background:#1a1a1a"><div id="bhead" style="color:#fff;padding:8px 14px;background:#000;display:flex;gap:10px;align-items:center;font-size:13px;flex-wrap:wrap"><span>ドラッグで範囲を指定 → 「ぼかしを適用」。複数回可。</span><button class="btn small" id="bapply">ぼかしを適用</button><button class="btn small" id="bundo">範囲を1つ戻す</button><button class="btn small primary" id="bsave">ダウンロード</button><button class="btn small" id="bcancel">やめる</button></div><div style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center"><canvas id="bcan" style="max-width:100%;max-height:calc(100vh - 42px);cursor:crosshair;background:#333;touch-action:none"></canvas></div></div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pannellum/2.5.6/pannellum.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+/* ===== 共通ビューア（アプリ本体・公開ページ共用） ===== */
+const Core=(()=>{
+const $=id=>document.getElementById(id);
+const PIN='<svg viewBox="0 0 30 38"><path fill="#e5322d" d="M15 1C8 1 2.5 6.5 2.5 13.5c0 9 12.5 23 12.5 23s12.5-14 12.5-23C27.5 6.5 22 1 15 1z"/><circle cx="15" cy="13.5" r="5" fill="#fff"/></svg>';
+function wedge(angle){ // 扇形（視野の向き）。angle: 画面上の角度（上=0, 時計回り）
+  const a=(angle-90)*Math.PI/180, half=25*Math.PI/180, R=46;
+  const x1=50+R*Math.cos(a-half), y1=50+R*Math.sin(a-half), x2=50+R*Math.cos(a+half), y2=50+R*Math.sin(a+half);
+  return `<svg class="wedge" viewBox="0 0 100 100"><path d="M50 50 L${x1.toFixed(1)} ${y1.toFixed(1)} A${R} ${R} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="rgba(255,179,0,.45)" stroke="#ff9800" stroke-width="2"/></svg>`;
+}
+/* ---- 360°動画（WebGL 正距円筒） ---- */
+const VS='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+const FS='precision mediump float;uniform sampler2D t;uniform float yaw,pitch,fov,aspect;uniform vec2 res;void main(){vec2 n=(gl_FragCoord.xy/res)*2.-1.;float th=tan(fov*.5);vec3 d=normalize(vec3(n.x*th,n.y*th/aspect,-1.));float cp=cos(pitch),sp=sin(pitch);d=vec3(d.x,d.y*cp-d.z*sp,d.y*sp+d.z*cp);float cy=cos(yaw),sy=sin(yaw);d=vec3(d.x*cy+d.z*sy,d.y,-d.x*sy+d.z*cy);float lon=atan(d.x,-d.z);float lat=asin(clamp(d.y,-1.,1.));gl_FragColor=texture2D(t,vec2(lon/6.2831853+.5,.5-lat/3.1415927));}';
+class VideoViewer{
+  constructor(canvas,video){ this.c=canvas; this.v=video; this.yaw=0; this.pitch=0; this.fov=100; this.alive=true;
+    const gl=this.gl=canvas.getContext('webgl',{preserveDrawingBuffer:false}); if(!gl) throw new Error('WebGL非対応');
+    const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o;};
+    const pr=gl.createProgram(); gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(pr); gl.useProgram(pr); this.pr=pr;
+    const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    const p=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p,2,gl.FLOAT,false,0,0);
+    this.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tex); for(const [k,v] of [[gl.TEXTURE_WRAP_S,gl.REPEAT],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+    this.u={yaw:gl.getUniformLocation(pr,'yaw'),pitch:gl.getUniformLocation(pr,'pitch'),fov:gl.getUniformLocation(pr,'fov'),aspect:gl.getUniformLocation(pr,'aspect'),res:gl.getUniformLocation(pr,'res')};
+    this.bind(); this.loop();
+  }
+  bind(){ const c=this.c; let drag=null, pinch=null; const pts=new Map();
+    c.addEventListener('pointerdown',e=>{ pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); c.setPointerCapture(e.pointerId); if(pts.size===1) drag={x:e.clientX,y:e.clientY}; else if(pts.size===2){ const a=[...pts.values()]; pinch={d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),fov:this.fov}; drag=null; } });
+    c.addEventListener('pointermove',e=>{ if(!pts.has(e.pointerId)) return; pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(pinch&&pts.size===2){ const a=[...pts.values()]; const d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y); this.fov=Math.min(120,Math.max(40,pinch.fov*pinch.d/d)); return; }
+      if(drag){ const k=this.fov/c.clientWidth; this.yaw-=(e.clientX-drag.x)*k; this.pitch+=(e.clientY-drag.y)*k; this.pitch=Math.max(-85,Math.min(85,this.pitch)); drag={x:e.clientX,y:e.clientY}; } });
+    const up=e=>{ pts.delete(e.pointerId); if(pts.size<2) pinch=null; if(pts.size===0) drag=null; else if(pts.size===1){ const a=[...pts.values()][0]; drag={x:a.x,y:a.y}; } };
+    c.addEventListener('pointerup',up); c.addEventListener('pointercancel',up);
+    c.addEventListener('wheel',e=>{ e.preventDefault(); this.fov=Math.min(120,Math.max(40,this.fov+e.deltaY*0.05)); },{passive:false});
+  }
+  loop(){ if(!this.alive) return; const gl=this.gl,c=this.c; const w=c.clientWidth*devicePixelRatio|0,h=c.clientHeight*devicePixelRatio|0; if(c.width!==w||c.height!==h){ c.width=w; c.height=h; } gl.viewport(0,0,w,h);
+    if(this.v.readyState>=2){ gl.bindTexture(gl.TEXTURE_2D,this.tex); try{ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,this.v); }catch(_){} }
+    gl.uniform1f(this.u.yaw,this.yaw*Math.PI/180); gl.uniform1f(this.u.pitch,this.pitch*Math.PI/180); gl.uniform1f(this.u.fov,this.fov*Math.PI/180); gl.uniform1f(this.u.aspect,w/h); gl.uniform2f(this.u.res,w,h);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4); requestAnimationFrame(()=>this.loop()); }
+  destroy(){ this.alive=false; try{ this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }catch(_){} }
+}
+/* ---- メディアを開く ---- */
+let pv=null, vv=null, state={};
+function fmt(s){ s=Math.max(0,s|0); return (s/60|0)+':'+String(s%60).padStart(2,'0'); }
+function openMedia(o){ // {kind,url,title,memo,north,bearing,nav:{hasMap,prev,next},buttons:[{label,onclick}]}
+  closeMedia(); state=o; $('viewov').style.display='block';
+  const bar=$('vbar'); bar.innerHTML='';
+  const bx=document.createElement('button'); bx.textContent=o.nav&&o.nav.hasMap?'× 下図へ戻る':'× 閉じる'; bx.onclick=()=>{ closeMedia(); if(o.onClose) o.onClose(); }; bar.appendChild(bx);
+  if(o.title){ const s=document.createElement('span'); s.textContent=o.title; bar.appendChild(s); }
+  if(o.nav&&o.nav.prev){ const p=document.createElement('button'); p.textContent='‹ 前'; p.onclick=o.nav.prev; bar.appendChild(p); const n=document.createElement('button'); n.textContent='次 ›'; n.onclick=o.nav.next; bar.appendChild(n); }
+  for(const b of (o.buttons||[])){ const e=document.createElement('button'); e.textContent=b.label; e.onclick=b.onclick; bar.appendChild(e); }
+  const memo=$('vmemo'); if(o.memo){ memo.textContent=o.memo; memo.style.display='block'; } else memo.style.display='none';
+  const yaw0=(o.north!=null&&o.bearing!=null)?(o.north+o.bearing):0;
+  $('vtip').style.opacity='1'; setTimeout(()=>{ $('vtip').style.opacity='0'; },6000);
+  if(o.kind==='vd'){
+    $('pano').style.display='none'; $('vcan').style.display='block'; $('vctl').style.display='flex';
+    const v=$('vid'); v.src=o.url; v.loop=false; v.playsInline=true; v.muted=false; v.load();
+    vv=new VideoViewer($('vcan'),v); vv.yaw=yaw0;
+    const pb=$('vplay'), rg=$('vseek'), tm=$('vtime');
+    pb.textContent='▶ 再生'; pb.onclick=()=>{ if(v.paused){ v.play().catch(()=>{ v.muted=true; v.play(); }); } else v.pause(); };
+    v.onplay=()=>pb.textContent='❚❚ 一時停止'; v.onpause=()=>pb.textContent='▶ 再生';
+    v.ontimeupdate=()=>{ if(v.duration){ rg.value=(v.currentTime/v.duration*1000)|0; tm.textContent=fmt(v.currentTime)+' / '+fmt(v.duration); } };
+    rg.oninput=()=>{ if(v.duration) v.currentTime=rg.value/1000*v.duration; };
+    v.onended=()=>pb.textContent='▶ 再生'; v.onloadedmetadata=()=>{ if(isFinite(v.duration)) tm.textContent='0:00 / '+fmt(v.duration); };
+  } else {
+    $('pano').style.display='block'; $('vcan').style.display='none'; $('vctl').style.display='none';
+    pv=pannellum.viewer('pano',{type:'equirectangular',panorama:o.url,autoLoad:true,showFullscreenCtrl:true,compass:false,hfov:100,minHfov:40,maxHfov:120,friction:0.15,yaw:yaw0,strings:{loadButtonLabel:'読み込む',loadingLabel:'読み込み中…',failedToLoad:'写真を読み込めませんでした。'}});
+  }
+}
+function getYaw(){ if(vv) return ((vv.yaw%360)+360)%360; if(pv) return ((pv.getYaw()%360)+360)%360; return null; }
+function closeMedia(){ $('viewov').style.display='none'; if(pv){ try{pv.destroy();}catch(_){} pv=null; } if(vv){ vv.destroy(); vv=null; } const v=$('vid'); v.pause(); v.removeAttribute('src'); v.load(); $('pano').innerHTML=''; }
+/* ---- 下図 ---- */
+function renderMap(o){ // {baseUrl,title,mapNorth,points,onPin}
+  $('mtitle').textContent=o.title||''; $('mimg').src=o.baseUrl; $('mbox').querySelectorAll('.pin').forEach(e=>e.remove());
+  o.points.forEach((p,i)=>{ const d=document.createElement('div'); d.className='pin'+(p.kind==='vd'?' vd':''); d.style.left=(p.x*100)+'%'; d.style.top=(p.y*100)+'%';
+    let h=''; if(p.bearing!=null&&p.bearing!=='') h+=wedge((+p.bearing+(+o.mapNorth||0))%360); h+=PIN+'<span class="lbl"></span>'; d.innerHTML=h; d.querySelector('.lbl').textContent=p.label||String(i+1); d.onclick=()=>o.onPin(i); $('mbox').appendChild(d); });
+  $('mapov').style.display='flex';
+}
+function markPin(i){ document.querySelectorAll('#mbox .pin').forEach((e,k)=>e.classList.toggle('on',k===i)); }
+function showMessage(t){ let m=document.getElementById('coremsg'); if(!m){ m=document.createElement('div'); m.id='coremsg'; m.style.cssText='position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;line-height:1.8;background:#111;color:#fff;z-index:80;font-size:15px'; document.body.appendChild(m); } m.textContent=t; m.style.display='flex'; }
+return {PIN,wedge,openMedia,closeMedia,getYaw,renderMap,markPin,VideoViewer,showMessage};
+})();
+
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const toast = m => { const t=$('toast'); t.textContent=m; t.style.opacity='1'; setTimeout(()=>t.style.opacity='0',2600); };
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NORTH_SVG=a=>`<svg viewBox="0 0 44 44"><g transform="rotate(${a} 22 22)"><path d="M22 4 L28 24 L22 20 L16 24 Z" fill="#e5322d"/><path d="M22 40 L28 20 L22 24 L16 20 Z" fill="#888"/></g><text x="22" y="10" font-size="7" text-anchor="middle" fill="#333" font-weight="bold">N</text></svg>`;
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+function toBlob(c,q){ return new Promise(r=>c.toBlob(r,'image/jpeg',q)); }
+async function resized(src,maxW,q){ const s=Math.min(1,maxW/src.width); const c=document.createElement('canvas'); c.width=Math.round(src.width*s); c.height=Math.round(src.height*s); c.getContext('2d').drawImage(src,0,0,c.width,c.height); return {blob:await toBlob(c,q),w:c.width,h:c.height}; }
+function dropzone(el,fn){ ['dragenter','dragover'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.add('on');})); ['dragleave','drop'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.remove('on');})); el.addEventListener('drop',e=>fn(e.dataTransfer.files)); }
+function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },2000); }
+const stamp=()=>{ const d=new Date(),z=n=>String(n).padStart(2,'0'); return d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'_'+z(d.getHours())+z(d.getMinutes())+z(d.getSeconds()); };
+const safeName=s=>s.replace(/\.[^.]+$/,'').replace(/[^\w\-]+/g,'_').slice(0,40)||'file';
+
+/* ===== サイトの場所（owner / repo / 公開URL） ===== */
+const SITE=(()=>{ const base=location.origin+location.pathname.replace(/[^/]*$/,''); let owner='',repo=''; const m=location.hostname.match(/^([^.]+)\.github\.io$/); if(m){ owner=m[1]; repo=location.pathname.split('/')[1]||''; if(!repo||repo.includes('.')) repo=owner+'.github.io'; }
+  try{ const s=JSON.parse(localStorage.getItem('p360.repo')||'null'); if(s&&s.owner){ owner=s.owner; repo=s.repo; } }catch(_){}
+  return {base,owner,repo}; })();
+const shareUrl = code => SITE.base + '#' + code;
+const fileUrl = path => SITE.base + path.split('/').map(encodeURIComponent).join('/');
+const ghUpload = folder => `https://github.com/${SITE.owner}/${SITE.repo}/upload/main/${folder}`;
+async function ghList(folder){ if(!SITE.owner) throw new Error('リポジトリが特定できません'); const r=await fetch(`https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${folder}?t=${Date.now()}`,{headers:{Accept:'application/vnd.github+json'}}); if(r.status===404) return []; if(r.status===403||r.status===429) throw new Error('GitHubの一覧取得が一時的に制限されています。1時間ほど待つか、ファイル名を直接入力してください'); if(!r.ok) throw new Error('GitHub API '+r.status); const j=await r.json(); return (Array.isArray(j)?j:[]).filter(x=>x.type==='file').map(x=>({name:x.name,path:folder+'/'+x.name,size:x.size})); }
+
+/* ===== 共有コード（URLに埋め込むデータ） ===== */
+const B64=u8=>btoa(String.fromCharCode(...u8)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const UNB64=s=>{ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; return Uint8Array.from(atob(s),c=>c.charCodeAt(0)); };
+async function encodeShare(obj){ const raw=new TextEncoder().encode(JSON.stringify(obj)); if(typeof CompressionStream!=='undefined'){ try{ const z=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); return 'm.'+B64(z); }catch(_){} } return 'mu.'+B64(raw); }
+async function decodeShare(code){ let u8; if(code.startsWith('mu.')) u8=UNB64(code.slice(3)); else { const z=UNB64(code.slice(2)); u8=new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); } return JSON.parse(new TextDecoder().decode(u8)); }
+async function baseUrlFor(path){ if(!/\.pdf$/i.test(path)) return fileUrl(path); if(!window.pdfjsLib) throw new Error('PDF表示機能を読み込めませんでした'); const pdf=await pdfjsLib.getDocument({url:fileUrl(path)}).promise; const bmp=await renderPdf(pdf); const c=document.createElement('canvas'); c.width=bmp.width; c.height=bmp.height; c.getContext('2d').drawImage(bmp,0,0); return URL.createObjectURL(await toBlob(c,0.9)); }
+async function renderPdf(pdf){ const page=await pdf.getPage(1); const v0=page.getViewport({scale:1}); const scale=Math.min(2600/Math.max(v0.width,v0.height),4); const vp=page.getViewport({scale}); const c=document.createElement('canvas'); c.width=Math.round(vp.width); c.height=Math.round(vp.height); const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); await page.render({canvasContext:x,viewport:vp}).promise; return await createImageBitmap(c); }
+
+/* ================= 閲覧（共有URL） ================= */
+let vseq=[], vidx=-1;
+function vgo(i){ vidx=(i+vseq.length)%vseq.length; const p=vseq[vidx]; Core.markPin(vidx);
+  Core.openMedia({kind:p.kind||'ph',url:fileUrl(p.media),title:p.label||String(vidx+1),memo:p.memo||'',north:p.north,bearing:(p.bearing==null||p.bearing==='')?null:+p.bearing,nav:{hasMap:true,prev:vseq.length>1?()=>vgo(vidx-1):null,next:vseq.length>1?()=>vgo(vidx+1):null}}); }
+async function startView(code){
+  $('mclose').style.display='none';
+  let d=null; try{ d=await decodeShare(code); }catch(_){ } if(!d||!d.kind){ Core.showMessage('URLを読み取れませんでした。URLが途中で切れていないかご確認ください。'); return; }
+  if(d.expires){ const e=new Date(d.expires+'T23:59:59'); if(isFinite(e)&&Date.now()>e.getTime()){ Core.showMessage('このページの公開期限（'+d.expires+'）は終了しました。'); return; } }
+  document.title=d.title||'360°';
+  if(d.kind==='map'){ vseq=d.points||[]; let b; try{ b=await baseUrlFor(d.base); }catch(_){ Core.showMessage('下図を読み込めませんでした。'); return; } Core.renderMap({baseUrl:b,title:d.title,mapNorth:d.mapNorth||0,points:vseq,onPin:vgo}); return; }
+  Core.openMedia({kind:d.kind,url:fileUrl(d.media),title:d.title||'',memo:d.memo||'',north:d.north,bearing:null,nav:{hasMap:false}}); $('vbar').querySelector('button').style.display='none';
+}
+function hashCode(){ const h=(location.hash||'').slice(1); return /^mu?\.[A-Za-z0-9_-]{4,}$/.test(h) ? h : ''; }
+
+/* ================= 管理 ================= */
+let rows=[], vrows=[], projects=[], cur=null, curId=null, store={north:{},projects:[]};
+function loadStore(){ try{ const s=JSON.parse(localStorage.getItem('p360.store')||'null'); if(s) store=Object.assign({north:{},projects:[]},s); }catch(_){} projects=store.projects; }
+function saveStore(){ try{ localStorage.setItem('p360.store',JSON.stringify(store)); }catch(_){ toast('ブラウザに保存できませんでした'); } }
+const northOf=path=>store.north[path]??null;
+const mediaOf=p=>p.kind==='vd'?vrows.find(v=>v.path===p.media):rows.find(r=>r.path===p.media);
+async function copyText(u){ try{ await navigator.clipboard.writeText(u); toast('URLをコピーしました'); }catch{ const i=document.createElement('input'); i.value=u; document.body.appendChild(i); i.select(); try{document.execCommand('copy'); toast('URLをコピーしました');}catch{ toast('コピーできません。URLを手で選択してください'); } i.remove(); } }
+async function mediaCode(kind,r){ return encodeShare({kind,media:r.path,title:r.name.replace(/\.[^.]+$/,''),north:northOf(r.path)}); }
+
+/* ---- 写真 ---- */
+async function render(){ const L=$('list'); if(!rows.length){ L.innerHTML='<div class="empty">photos フォルダに写真がありません。</div>'; return; }
+  const codes=await Promise.all(rows.map(r=>mediaCode('ph',r)));
+  L.innerHTML=rows.map((r,i)=>`<div class="item" data-i="${i}"><img class="thumb" loading="lazy" src="${esc(fileUrl(r.path))}" alt=""><div class="meta"><div class="t">${esc(r.name)}</div><div class="u">${esc(shareUrl(codes[i]))}</div><div class="d">${(r.size/1048576).toFixed(1)} MB　${northOf(r.path)!=null?'<span class="tag">北設定済</span>':'<span class="tag no">北未設定</span>'}</div></div><div class="acts"><button class="btn small" data-act="view">表示・北設定</button><button class="btn small" data-act="copy">URLコピー</button><a class="btn small" href="${esc(shareUrl(codes[i]))}" target="_blank" rel="noopener">開く</a></div></div>`).join(''); }
+function viewSingle(kind,item){ Core.openMedia({kind,url:fileUrl(item.path),title:item.name,north:northOf(item.path),bearing:null,nav:{hasMap:false},
+  buttons:[{label:'この向きを北にする',onclick:()=>{ const y=Core.getYaw(); if(y==null) return; store.north[item.path]=+y.toFixed(1); saveStore(); toast('北を設定しました（'+store.north[item.path]+'°）'); render(); renderV(); }}]}); }
+$('list').addEventListener('click', async e=>{ const b=e.target.closest('button[data-act]'); if(!b) return; const r=rows[+b.closest('.item').dataset.i]; if(!r) return;
+  if(b.dataset.act==='view') viewSingle('ph',r); if(b.dataset.act==='copy') copyText(shareUrl(await mediaCode('ph',r))); });
+async function loadPhotos(){ $('list').innerHTML='<div class="empty">読み込み中…</div>'; try{ rows=(await ghList('photos')).filter(f=>/\.(jpe?g|png)$/i.test(f.name)); render(); }catch(err){ $('list').innerHTML='<div class="empty">一覧を取得できませんでした（'+esc(err.message)+'）。しばらくしてから「再読み込み」を押してください。</div>'; } if(cur) drawEditor(); }
+$('reloadP').onclick=loadPhotos;
+async function prepare(file){
+  if(!/^image\/(jpeg|png)$/.test(file.type)){ toast('JPEGまたはPNGを選んでください'); return; }
+  const p=$('prog'); p.textContent='処理中…'; $('pick').disabled=true;
+  try{ const bmp=await createImageBitmap(file); if(Math.abs(bmp.width/bmp.height-2)>0.05) toast('注意：縦横比が2:1ではありません');
+    const main=await resized(bmp,Math.min(bmp.width,6000),0.85); bl.bmp=await createImageBitmap(await createImageBitmap(main.blob)); bl.name='pano_'+stamp()+'_'+safeName(file.name)+'.jpg'; bl.rects=[]; const c=$('bcan'); c.width=bl.bmp.width; c.height=bl.bmp.height; drawBlur(); $('blurov').style.display='flex';
+    p.textContent='メタデータを除去しました。必要ならぼかしを入れて「ダウンロード」を押してください。';
+  }catch(err){ p.textContent='失敗: '+(err&&err.message?err.message:err); } $('pick').disabled=false; }
+$('pick').onclick=()=>$('file').click(); $('file').onchange=e=>{ const f=e.target.files[0]; if(f) prepare(f); e.target.value=''; }; dropzone($('drop'),fs=>{ if(fs[0]) prepare(fs[0]); });
+
+/* ---- ぼかし ---- */
+let bl={bmp:null,name:'',rects:[],drag:null};
+function drawBlur(){ const c=$('bcan'),x=c.getContext('2d'); x.drawImage(bl.bmp,0,0); x.strokeStyle='#ff3b30'; x.lineWidth=Math.max(2,c.width/800); for(const r of bl.rects) x.strokeRect(r.x,r.y,r.w,r.h); if(bl.drag){ x.setLineDash([8,6]); x.strokeRect(bl.drag.x,bl.drag.y,bl.drag.w,bl.drag.h); x.setLineDash([]);} }
+function bpos(e){ const c=$('bcan'),r=c.getBoundingClientRect(); return {x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height}; }
+$('bcan').addEventListener('pointerdown',e=>{ const p=bpos(e); bl.drag={x0:p.x,y0:p.y,x:p.x,y:p.y,w:0,h:0}; $('bcan').setPointerCapture(e.pointerId); });
+$('bcan').addEventListener('pointermove',e=>{ if(!bl.drag) return; const p=bpos(e),d=bl.drag; d.x=Math.min(d.x0,p.x); d.y=Math.min(d.y0,p.y); d.w=Math.abs(p.x-d.x0); d.h=Math.abs(p.y-d.y0); drawBlur(); });
+$('bcan').addEventListener('pointerup',()=>{ if(bl.drag&&bl.drag.w>4&&bl.drag.h>4) bl.rects.push({x:bl.drag.x,y:bl.drag.y,w:bl.drag.w,h:bl.drag.h}); bl.drag=null; drawBlur(); });
+$('bundo').onclick=()=>{ bl.rects.pop(); drawBlur(); };
+$('bapply').onclick=async()=>{ if(!bl.rects.length){ toast('範囲を指定してください'); return; } const c=document.createElement('canvas'); c.width=bl.bmp.width; c.height=bl.bmp.height; const x=c.getContext('2d'); x.drawImage(bl.bmp,0,0);
+  for(const r of bl.rects){ const k=Math.max(1,Math.round(Math.max(r.w,r.h)/24)); const t=document.createElement('canvas'); t.width=Math.max(1,Math.round(r.w/k)); t.height=Math.max(1,Math.round(r.h/k)); t.getContext('2d').drawImage(c,r.x,r.y,r.w,r.h,0,0,t.width,t.height); x.imageSmoothingEnabled=false; x.drawImage(t,0,0,t.width,t.height,r.x,r.y,r.w,r.h); x.imageSmoothingEnabled=true; }
+  bl.bmp=await createImageBitmap(c); bl.rects=[]; drawBlur(); toast('ぼかしを適用しました'); };
+$('bsave').onclick=async()=>{ if(bl.rects.length){ toast('先に「ぼかしを適用」を押してください（不要なら「範囲を1つ戻す」）'); return; } const c=document.createElement('canvas'); c.width=bl.bmp.width; c.height=bl.bmp.height; c.getContext('2d').drawImage(bl.bmp,0,0); download(await toBlob(c,0.9),bl.name); $('prog').textContent='「'+bl.name+'」をダウンロードしました。GitHub の photos フォルダにアップロードしてください。'; closeBlur(); };
+$('bcancel').onclick=closeBlur; function closeBlur(){ $('blurov').style.display='none'; bl={bmp:null,name:'',rects:[],drag:null}; }
+
+/* ---- 動画 ---- */
+async function renderV(){ const L=$('vlist'); if(!vrows.length){ L.innerHTML='<div class="empty">videos フォルダに動画がありません。</div>'; return; }
+  const codes=await Promise.all(vrows.map(r=>mediaCode('vd',r)));
+  L.innerHTML=vrows.map((r,i)=>`<div class="item" data-i="${i}"><div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px">動画</div><div class="meta"><div class="t">${esc(r.name)}</div><div class="u">${esc(shareUrl(codes[i]))}</div><div class="d">${(r.size/1048576).toFixed(1)} MB　${northOf(r.path)!=null?'<span class="tag">北設定済</span>':'<span class="tag no">北未設定</span>'}</div></div><div class="acts"><button class="btn small" data-act="view">再生・北設定</button><button class="btn small" data-act="copy">URLコピー</button><a class="btn small" href="${esc(shareUrl(codes[i]))}" target="_blank" rel="noopener">開く</a></div></div>`).join(''); }
+$('vlist').addEventListener('click', async e=>{ const b=e.target.closest('button[data-act]'); if(!b) return; const r=vrows[+b.closest('.item').dataset.i]; if(!r) return;
+  if(b.dataset.act==='view') viewSingle('vd',r); if(b.dataset.act==='copy') copyText(shareUrl(await mediaCode('vd',r))); });
+async function loadVideos(){ $('vlist').innerHTML='<div class="empty">読み込み中…</div>'; try{ vrows=(await ghList('videos')).filter(f=>/\.(mp4|webm)$/i.test(f.name)); renderV(); }catch(err){ $('vlist').innerHTML='<div class="empty">一覧を取得できませんでした（'+esc(err.message)+'）。</div>'; } if(cur) drawEditor(); }
+$('reloadV').onclick=loadVideos;
+
+/* ---- 下図の準備 ---- */
+$('mappick').onclick=()=>$('mapfile').click(); $('mapfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; const p=$('mapprog'); p.textContent='変換中…';
+  try{ let bmp; if(f.type==='application/pdf'){ if(!window.pdfjsLib) throw new Error('PDF変換機能を読み込めませんでした'); bmp=await renderPdf(await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise); } else bmp=await createImageBitmap(f);
+    const main=await resized(bmp,2600,0.9); const name='map_'+stamp()+'_'+safeName(f.name)+'.jpg'; download(main.blob,name); p.textContent='「'+name+'」をダウンロードしました。GitHub の maps フォルダにアップロードしてください。'; }catch(err){ p.textContent='失敗: '+(err&&err.message?err.message:err); } };
+let maps=[];
+async function loadMaps(){ try{ maps=(await ghList('maps')).filter(f=>/\.(jpe?g|png|pdf)$/i.test(f.name)); }catch(err){ maps=[]; toast('maps の一覧を取得できませんでした（'+err.message+'）。下にファイル名を直接入力して使えます'); } fillBaseSel(); }
+$('reloadM').onclick=loadMaps;
+$('basemanualbtn').onclick=async()=>{ if(!cur) return; let v=$('basemanual').value.trim(); if(!v) return; if(!/^maps\//.test(v)) v='maps/'+v; cur.base=v; curBaseUrl=null; $('basemanual').value=''; fillBaseSel(); await drawEditor(); };
+function fillBaseSel(){ const s=$('basesel'); const v=cur?cur.base:''; s.innerHTML='<option value="">（maps フォルダから選ぶ）</option>'+maps.map(m=>`<option value="${esc(m.path)}">${esc(m.name)}</option>`).join(''); if(v&&!maps.find(m=>m.path===v)) s.innerHTML+=`<option value="${esc(v)}">${esc(v)}</option>`; s.value=v||''; }
+
+/* ---- 案件 ---- */
+function renderProjects(){ const L=$('mlist'); if(!projects.length){ L.innerHTML='<div class="empty">まだ案件がありません。</div>'; return; }
+  L.innerHTML=projects.map(p=>`<div class="item" data-id="${esc(p.id)}">${p.base&&!/\.pdf$/i.test(p.base)?`<img class="thumb" loading="lazy" src="${esc(fileUrl(p.base))}" alt="">`:'<div class="thumb"></div>'}<div class="meta"><div class="t">${esc(p.title||'（無題）')}</div><div class="u">${p.published?esc(shareUrl(p.published).slice(0,70))+'…':'（共有URL未発行）'}</div><div class="d">ポイント ${(p.points||[]).length} 件${p.updated?'　更新 '+new Date(p.updated).toLocaleString('ja-JP'):''}</div></div><div class="acts"><button class="btn small" data-act="edit">編集</button><button class="btn small" data-act="prev">プレビュー</button>${p.published?`<button class="btn small" data-act="copy">URLコピー</button><a class="btn small" href="${esc(shareUrl(p.published))}" target="_blank" rel="noopener">開く</a>`:''}<button class="btn small danger" data-act="del">削除</button></div></div>`).join(''); }
+function newProject(t){ const id='m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); const p={id,title:t,base:'',mapNorth:0,points:[],published:'',expires:'',created:Date.now(),updated:Date.now()}; projects.unshift(p); saveStore(); renderProjects(); return p; }
+$('madd').onclick=()=>{ const t=$('mnew').value.trim(); if(!t){ toast('案件名を入れてください'); return; } const p=newProject(t); $('mnew').value=''; openEditor(p.id); };
+$('mimportbtn').onclick=async()=>{ const u=$('mimport').value.trim(); const m=u.match(/#(mu?\.[A-Za-z0-9_-]+)/); if(!m){ toast('共有URLを貼り付けてください'); return; } let d=null; try{ d=await decodeShare(m[1]); }catch(_){} if(!d||d.kind!=='map'){ toast('案件のURLではありません'); return; }
+  const p=newProject(d.title||'（読み込み）'); p.base=d.base||''; p.mapNorth=d.mapNorth||0; p.expires=d.expires||''; p.published=m[1]; p.points=(d.points||[]).map(q=>({x:q.x,y:q.y,label:q.label||'',memo:q.memo||'',kind:q.kind||'ph',media:q.media||'',bearing:q.bearing==null?'':q.bearing})); for(const q of d.points||[]) if(q.north!=null&&store.north[q.media]==null) store.north[q.media]=q.north; saveStore(); renderProjects(); $('mimport').value=''; toast('読み込みました'); openEditor(p.id); };
+$('mlist').addEventListener('click', e=>{ const b=e.target.closest('button[data-act]'); if(!b) return; const p=projects.find(x=>x.id===b.closest('.item').dataset.id); if(!p) return;
+  if(b.dataset.act==='edit') openEditor(p.id); if(b.dataset.act==='prev'){ openEditor(p.id); previewProject(); } if(b.dataset.act==='copy') copyText(shareUrl(p.published));
+  if(b.dataset.act==='del'){ if(!b.dataset.confirm){ b.dataset.confirm='1'; b.textContent='本当に削除'; setTimeout(()=>{b.dataset.confirm='';b.textContent='削除';},4000); return; } projects.splice(projects.indexOf(p),1); saveStore(); renderProjects(); toast('削除しました（発行済みURLは下図・写真が残っている限り開けます）'); } });
+function openEditor(id){ const p=projects.find(x=>x.id===id); if(!p) return; curId=id; cur=JSON.parse(JSON.stringify(p)); cur.points=cur.points.map(q=>Object.assign({kind:'ph',media:'',label:'',memo:'',bearing:''},q));
+  $('mlistcard').style.display='none'; $('editor').style.display='block'; $('edname').textContent=cur.title; $('mapnorth').value=cur.mapNorth; fillBaseSel(); drawEditor(); $('edexp').value=cur.expires||''; showShare(); }
+$('edclose').onclick=()=>{ $('editor').style.display='none'; $('mlistcard').style.display='block'; cur=null; curId=null; renderProjects(); };
+$('mapnorth').oninput=()=>{ cur.mapNorth=((+$('mapnorth').value||0)%360+360)%360; drawPins(); };
+$('basesel').onchange=async()=>{ cur.base=$('basesel').value; curBaseUrl=null; await drawEditor(); };
+function showShare(){ const has=!!cur.published; $('edcopy').style.display=has?'':'none'; $('edopen').style.display=has?'':'none'; if(has){ $('edopen').href=shareUrl(cur.published); $('shareurl').textContent='共有URL：'+shareUrl(cur.published); } else $('shareurl').textContent='共有URLはまだ発行されていません。'; }
+$('edcopy').onclick=()=>copyText(shareUrl(cur.published));
+let curBaseUrl=null, curBasePath='';
+async function drawEditor(){ const B=$('edbase');
+  if(!cur.base){ B.className='empty'; B.innerHTML='下図を選ぶと表示されます。下図の上をクリックするとポイントを追加できます。'; }
+  else{ B.className=''; B.innerHTML='<img id="edimg" alt=""><div id="northpv"></div>'; if(curBasePath!==cur.base||!curBaseUrl){ try{ curBaseUrl=await baseUrlFor(cur.base); curBasePath=cur.base; }catch(_){ toast('下図を読み込めませんでした'); curBaseUrl=''; } } if($('edimg')) $('edimg').src=curBaseUrl||''; drawPins(); }
+  const opts=`<option value="">（写真／動画を選ぶ）</option><optgroup label="写真">${rows.map(r=>`<option value="ph:${esc(r.path)}">${esc(r.name)}${northOf(r.path)==null?'（北未設定）':''}</option>`).join('')}</optgroup><optgroup label="動画">${vrows.map(r=>`<option value="vd:${esc(r.path)}">${esc(r.name)}${northOf(r.path)==null?'（北未設定）':''}</option>`).join('')}</optgroup>`;
+  $('plist').innerHTML=cur.points.length?cur.points.map((p,i)=>`<div class="prow" data-i="${i}"><span class="n">${i+1}</span><input type="text" data-f="label" value="${esc(p.label||'')}" placeholder="名称（例：筆界点1）" maxlength="40"><select data-f="media">${opts}${p.media&&!mediaOf(p)?`<option value="${esc(p.kind+':'+p.media)}">${esc(p.media)}（一覧にありません）</option>`:''}</select><input type="number" data-f="bearing" min="0" max="359" step="1" value="${esc(p.bearing??'')}" placeholder="方位°" title="方位（北=0、時計回り）"><button class="btn small" data-act="pdel" title="削除">✕</button><textarea data-f="memo" placeholder="メモ（閲覧ページに表示されます。氏名は入れない）" maxlength="500">${esc(p.memo||'')}</textarea></div>`).join(''):'<div class="empty" style="margin-top:8px">ポイントはまだありません。下図をクリックして追加してください。</div>';
+  cur.points.forEach((p,i)=>{ const s=$('plist').querySelector(`.prow[data-i="${i}"] select`); if(s) s.value=p.media?(p.kind+':'+p.media):''; }); }
+function drawPins(){ const B=$('edbase'); if(!cur.base) return; B.querySelectorAll('.pin').forEach(e=>e.remove()); const np=$('northpv'); if(np) np.innerHTML=NORTH_SVG(cur.mapNorth||0);
+  cur.points.forEach((p,i)=>{ const d=document.createElement('div'); d.className='pin'+(p.kind==='vd'?' vd':''); d.style.left=(p.x*100)+'%'; d.style.top=(p.y*100)+'%'; let h=''; if(p.bearing!==''&&p.bearing!=null) h+=Core.wedge((+p.bearing+(+cur.mapNorth||0))%360); h+=Core.PIN+'<span class="lbl"></span>'; d.innerHTML=h; d.querySelector('.lbl').textContent=p.label||String(i+1); d.dataset.i=i; B.appendChild(d); }); }
+$('edbase').addEventListener('click',e=>{ if(!cur||!cur.base||e.target.closest('.pin')) return; const img=$('edimg'); if(!img) return; const r=img.getBoundingClientRect(); const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height; if(x<0||x>1||y<0||y>1) return; cur.points.push({x:+x.toFixed(4),y:+y.toFixed(4),label:'',memo:'',kind:'ph',media:'',bearing:''}); drawEditor(); });
+$('plist').addEventListener('input',e=>{ const row=e.target.closest('.prow'); if(!row) return; const p=cur.points[+row.dataset.i]; const f=e.target.dataset.f; if(!f) return;
+  if(f==='media'){ const i=e.target.value.indexOf(':'); p.kind=i>0?e.target.value.slice(0,i):'ph'; p.media=i>0?e.target.value.slice(i+1):''; } else if(f==='bearing'){ p.bearing=e.target.value===''?'':((+e.target.value%360)+360)%360; drawPins(); } else p[f]=e.target.value;
+  if(f==='label'){ const l=$('edbase').querySelector(`.pin[data-i="${row.dataset.i}"] .lbl`); if(l) l.textContent=e.target.value||String(+row.dataset.i+1);} });
+$('plist').addEventListener('click',e=>{ const b=e.target.closest('button[data-act="pdel"]'); if(!b) return; cur.points.splice(+b.closest('.prow').dataset.i,1); drawEditor(); });
+function saveProject(){ if(!cur) return false; cur.expires=($('edexp').value||'').trim(); cur.updated=Date.now(); const i=projects.findIndex(x=>x.id===curId); if(i>=0) projects[i]=JSON.parse(JSON.stringify(cur)); saveStore(); toast('保存しました'); return true; }
+$('edsave').onclick=saveProject;
+$('edshare').onclick=async()=>{ if(!cur.base){ toast('下図を選んでください'); return; } const pts=cur.points.filter(p=>p.media); if(!pts.length){ toast('写真／動画を割り当てたポイントが1つ以上必要です'); return; }
+  cur.expires=($('edexp').value||'').trim(); $('edshare').disabled=true;
+  try{ const data={kind:'map',title:cur.title,base:cur.base,mapNorth:cur.mapNorth||0,expires:cur.expires,points:pts.map(p=>({x:p.x,y:p.y,label:p.label||'',memo:p.memo||'',kind:p.kind,media:p.media,north:northOf(p.media),bearing:p.bearing===''?null:+p.bearing}))};
+    cur.published=await encodeShare(data); saveProject(); showShare(); toast('共有URLを発行しました'); }catch(err){ toast('発行できませんでした: '+(err&&err.message?err.message:'')); } $('edshare').disabled=false; };
+
+/* ---- プレビュー（方位設定つき） ---- */
+let seq=[], seqIdx=-1;
+async function previewProject(){ if(!cur||!cur.base){ toast('下図を選んでください'); return; } seq=cur.points.filter(p=>p.media); if(!curBaseUrl) await drawEditor(); $('mclose').style.display=''; Core.renderMap({baseUrl:curBaseUrl,title:cur.title,mapNorth:cur.mapNorth||0,points:seq.map(p=>Object.assign({},p,{north:northOf(p.media)})),onPin:gotoSeq}); }
+$('edpreview').onclick=previewProject;
+function gotoSeq(i){ seqIdx=(i+seq.length)%seq.length; const p=seq[seqIdx]; Core.markPin(seqIdx);
+  Core.openMedia({kind:p.kind,url:fileUrl(p.media),title:p.label||String(seqIdx+1),memo:p.memo||'',north:northOf(p.media),bearing:p.bearing===''?null:+p.bearing,nav:{hasMap:true,prev:seq.length>1?()=>gotoSeq(seqIdx-1):null,next:seq.length>1?()=>gotoSeq(seqIdx+1):null},
+    buttons:[{label:'この向きを北にする',onclick:()=>{ const y=Core.getYaw(); if(y==null) return; store.north[p.media]=+y.toFixed(1); saveStore(); toast('この写真／動画の北を設定しました（'+store.north[p.media]+'°）'); render(); renderV(); }},
+             {label:'この向きをポイントの方位にする',onclick:()=>{ const y=Core.getYaw(); if(y==null) return; const n=northOf(p.media); if(n==null){ toast('先に「この向きを北にする」で北を設定してください'); return; } p.bearing=Math.round(((y-n)%360+360)%360); saveProject(); drawEditor(); Core.renderMap({baseUrl:curBaseUrl,title:cur.title,mapNorth:cur.mapNorth||0,points:seq,onPin:gotoSeq}); Core.markPin(seqIdx); toast('方位を '+p.bearing+'° に設定しました'); }}]}); }
+$('mclose').onclick=()=>{ $('mapov').style.display='none'; Core.closeMedia(); };
+
+/* ---- バックアップ ---- */
+$('bkexport').onclick=()=>download(new Blob([JSON.stringify(store,null,1)],{type:'application/json'}),'360viewer_settings_'+stamp()+'.json');
+$('bkimport').onclick=()=>$('bkfile').click(); $('bkfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; try{ const s=JSON.parse(await f.text()); if(!s||typeof s!=='object') throw 0; store.north=Object.assign({},store.north,s.north||{}); for(const p of s.projects||[]) if(!projects.find(x=>x.id===p.id)) projects.push(p); saveStore(); renderProjects(); render(); renderV(); toast('復元しました'); }catch(_){ toast('ファイルを読めませんでした'); } };
+
+/* ---- 起動 ---- */
+async function startAdmin(){
+  loadStore(); $('admin').style.display='block';
+  if(SITE.owner){ $('repoinfo').textContent='GitHub：'+SITE.owner+' / '+SITE.repo; for(const [k,f] of [['upP','photos'],['upV','videos'],['upM','maps']]) $(k).href=ghUpload(f); }
+  else { $('repoinfo').innerHTML='GitHub のリポジトリが特定できません。GitHub Pages（ユーザー名.github.io/リポジトリ名/）で開いてください。'; }
+  renderProjects(); loadPhotos(); loadVideos(); loadMaps();
+}
+const panes={tabP:'paneP',tabV:'paneV',tabM:'paneM',tabS:'paneS'};
+for(const t in panes) $(t).onclick=()=>{ for(const k in panes){ $(k).classList.toggle('on',k===t); $(panes[k]).style.display=k===t?'':'none'; } };
+function boot(){ const c=hashCode(); if(c) startView(c); else startAdmin(); }
+boot();
+addEventListener('hashchange',()=>location.reload());
+</script>
+</body>
+</html>
