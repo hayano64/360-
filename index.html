@@ -116,7 +116,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:12.5px}
     <div class="card">
       <h2>① 写真を準備する（メタデータ除去・ぼかし）</h2>
       <div class="row"><button class="btn primary" id="pick">360°写真を選ぶ</button><input type="file" id="file" accept="image/jpeg,image/png" hidden><span class="note">→ 整えた写真がダウンロードされます。それを GitHub の <code>photos</code> フォルダにアップロードしてください。</span></div>
-      <div class="drop" id="drop">ここに360°写真（JPEG、縦横比2:1）をドロップしてもOK</div>
+      <div class="drop" id="drop">ここに写真をドロップしてもOK（360°写真のほか、普通の写真も可。普通の写真は拡大表示で開きます）</div>
       <div class="prog" id="prog"></div>
       <p class="note" style="margin-top:6px">画像を再生成するため、GPS・撮影日時・機種名などのメタデータは除去されます。ぼかしを入れたい場合は、ダウンロード前に「ぼかし」画面が開きます（不要なら「そのまま保存」）。</p>
       <div class="row" style="margin-top:8px"><a class="btn small" id="upP" target="_blank" rel="noopener">GitHub の photos フォルダにアップロードする画面を開く</a></div>
@@ -256,7 +256,16 @@ function openMedia(o){ // {kind,url,title,memo,north,bearing,nav:{hasMap,prev,ne
     v.onended=()=>pb.textContent='▶ 再生'; v.onloadedmetadata=()=>{ if(isFinite(v.duration)) tm.textContent='0:00 / '+fmt(v.duration); };
   } else {
     $('pano').style.display='block'; $('vcan').style.display='none'; $('vctl').style.display='none';
-    pv=pannellum.viewer('pano',{type:'equirectangular',panorama:o.url,autoLoad:true,showFullscreenCtrl:true,compass:false,hfov:100,minHfov:40,maxHfov:120,friction:0.15,yaw:yaw0,strings:{loadButtonLabel:'読み込む',loadingLabel:'読み込み中…',failedToLoad:'写真を読み込めませんでした。'}});
+    $('pano').innerHTML='<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px">読み込み中…</div>';
+    const im=new Image(); const my=state;
+    im.onload=()=>{ if(state!==my) return; const r=im.naturalWidth/im.naturalHeight;
+      if(Math.abs(r-2)<=0.1){ $('pano').innerHTML=''; pv=pannellum.viewer('pano',{type:'equirectangular',panorama:o.url,autoLoad:true,showFullscreenCtrl:true,compass:false,hfov:100,minHfov:40,maxHfov:120,friction:0.15,yaw:yaw0,strings:{loadButtonLabel:'読み込む',loadingLabel:'読み込み中…',failedToLoad:'写真を読み込めませんでした。'}}); }
+      else { // 通常写真：画面に収めて表示、タップで拡大
+        $('pano').innerHTML=''; const w=document.createElement('div'); w.style.cssText='position:absolute;inset:0;overflow:auto;background:#111;display:flex;align-items:center;justify-content:center'; im.style.cssText='max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;display:block'; let z=false;
+        im.onclick=()=>{ z=!z; if(z){ w.style.display='block'; im.style.maxWidth='none'; im.style.maxHeight='none'; im.style.width=Math.max(im.naturalWidth,w.clientWidth*2)+'px'; im.style.cursor='zoom-out'; } else { w.style.display='flex'; im.style.maxWidth='100%'; im.style.maxHeight='100%'; im.style.width=''; im.style.cursor='zoom-in'; } };
+        w.appendChild(im); $('pano').appendChild(w); $('vtip').textContent='タップで拡大／縮小'; for(const b of bar.querySelectorAll('button')) if(/北|方位/.test(b.textContent)) b.style.display='none'; } };
+    im.onerror=()=>{ if(state===my) $('pano').innerHTML='<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px">写真を読み込めませんでした。</div>'; };
+    $('vtip').textContent='ドラッグ／スワイプで見回し、ホイール／ピンチで拡大縮小'; im.src=o.url;
   }
 }
 function getYaw(){ if(vv) return ((vv.yaw%360)+360)%360; if(pv) return ((pv.getYaw()%360)+360)%360; return null; }
@@ -340,8 +349,8 @@ $('reloadP').onclick=loadPhotos;
 async function prepare(file){
   if(!/^image\/(jpeg|png)$/.test(file.type)){ toast('JPEGまたはPNGを選んでください'); return; }
   const p=$('prog'); p.textContent='処理中…'; $('pick').disabled=true;
-  try{ const bmp=await createImageBitmap(file); if(Math.abs(bmp.width/bmp.height-2)>0.05) toast('注意：縦横比が2:1ではありません');
-    const main=await resized(bmp,Math.min(bmp.width,6000),0.85); bl.bmp=await createImageBitmap(await createImageBitmap(main.blob)); bl.name='pano_'+stamp()+'_'+safeName(file.name)+'.jpg'; bl.rects=[]; const c=$('bcan'); c.width=bl.bmp.width; c.height=bl.bmp.height; drawBlur(); $('blurov').style.display='flex';
+  try{ const bmp=await createImageBitmap(file); const is360=Math.abs(bmp.width/bmp.height-2)<=0.1; if(!is360) toast('360°写真ではないため、通常の写真として扱います');
+    const main=await resized(bmp,Math.min(bmp.width,is360?6000:3000),0.85); bl.bmp=await createImageBitmap(await createImageBitmap(main.blob)); bl.name=(is360?'pano_':'photo_')+stamp()+'_'+safeName(file.name)+'.jpg'; bl.rects=[]; const c=$('bcan'); c.width=bl.bmp.width; c.height=bl.bmp.height; drawBlur(); $('blurov').style.display='flex';
     p.textContent='メタデータを除去しました。必要ならぼかしを入れて「ダウンロード」を押してください。';
   }catch(err){ p.textContent='失敗: '+(err&&err.message?err.message:err); } $('pick').disabled=false; }
 $('pick').onclick=()=>$('file').click(); $('file').onchange=e=>{ const f=e.target.files[0]; if(f) prepare(f); e.target.value=''; }; dropzone($('drop'),fs=>{ if(fs[0]) prepare(fs[0]); });
